@@ -91,6 +91,13 @@ internal sealed class PublicServiceApi : IDisposable
 
     internal Reply KeyCommand(string owner, string action, string id, ServiceApiRequest request)
     {
+        try { return ManageKey(owner, action, id, request); }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+        { return new Reply { Status = "api-storage-error", Note = "Ошибка сохранения ключа (" + ex.HResult.ToString("X8") + ")." }; }
+    }
+
+    private Reply ManageKey(string owner, string action, string id, ServiceApiRequest request)
+    {
         lock (gate)
         {
             var active = state.Grants.Where(grant => !Expired(grant)).ToArray();
@@ -134,7 +141,12 @@ internal sealed class PublicServiceApi : IDisposable
 
     private void Save(ApiState next)
     {
-        Storage.Save(statePath, next, true);
+        for (int attempt = 0;; attempt++)
+        {
+            try { Storage.Save(statePath, next, true); break; }
+            catch (IOException ex) when (attempt < 3 && (ex.HResult & 0xFFFF) is 5 or 32 or 33 or 1175 or 1176)
+            { Thread.Sleep(45 << attempt); }
+        }
         state = next;
     }
 

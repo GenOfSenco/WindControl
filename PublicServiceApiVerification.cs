@@ -58,7 +58,7 @@ internal static class PublicServiceApiVerification
                 Operations = new[] { new ServiceApiOperation { Id = echo.Id, Method = echo.Method,
                     Fingerprint = ServiceRuntime.Fingerprint(echo) } }
             } });
-            Check(issue.Status == "ok" && Wire.IsHash(issue.ApiToken), "Key issuance failed.");
+            Check(issue.Status == "ok" && Wire.IsHash(issue.ApiToken), "Key issuance failed: " + issue.Status + " " + issue.Note);
             var ownKeys = provider.Command(new RelayHello { Action = "service-api-list" }).ApiKeys;
             Check(ownKeys.Length == 1 && ownKeys[0].Expires > DateTime.UtcNow &&
                 owner.Command(new RelayHello { Action = "service-api-list" }).ApiKeys.Length == 0, "Key leaked to another account.");
