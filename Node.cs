@@ -56,9 +56,9 @@ internal sealed class Node : IDisposable
     public bool ReleaseReady { get; private set; }
     public bool TransferInProgress => !incomingFiles.IsEmpty || !progress.IsEmpty;
     public bool IsPortable => portable != null;
-    internal Reply AdminCommand(string action, string target = null, string value = null, string after = null) =>
+    internal Reply AdminCommand(string action, string target = null, string value = null, string after = null, ServiceApiRequest api = null) =>
         (portable ?? throw new IOException("Администрирование доступно через сервер WindControl.")).Command(
-            new RelayHello { Action = action, Target = target, Value = value, After = after });
+            new RelayHello { Action = action, Target = target, Value = value, After = after, Api = api });
     internal Action<OrganismSignal> Signal { get; set; }
     internal Action<Stream, Peer, Request> ShareDesktop { get; set; }
     public long Progress(Message message) => progress.TryGetValue(Storage.Key(message), out long offset) ? offset : 0;
@@ -288,6 +288,14 @@ internal sealed class Node : IDisposable
     {
         var request = Wire.Read<Request>(stream);
         if (request.Protocol != 1 || request.Target != snapshot.Self.Id) return;
+        if (peer.IsPublicApiCaller)
+        {
+            if (request.Action != "service-public-call") { Respond(stream, "denied"); return; }
+            var result = Services.HandlePublic(request.Service);
+            Wire.Write(stream, result);
+            if (result.Status == "ok") Signal?.Invoke(new OrganismSignal { kind = "received", data = "api", lane = Id() });
+            return;
+        }
 
         switch (request.Action)
         {

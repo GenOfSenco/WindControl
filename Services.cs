@@ -18,6 +18,7 @@ internal sealed class ServiceQuery
     public string Operation { get; set; }
     public string Body { get; set; }
     public string AgentToken { get; set; }
+    public string EndpointFingerprint { get; set; }
 }
 
 internal class ServiceOperation
@@ -169,13 +170,38 @@ internal sealed class ServiceRuntime
 
         var endpoint = operations.FirstOrDefault(operation => operation.Id == query.Operation);
         if (endpoint == null) return new Reply { Status = "operation-unavailable" };
-        if (endpoint.Method == "GET" && !string.IsNullOrEmpty(query.Body) ||
-            endpoint.Method == "POST" && !JsonValue(query.Body, BodyLimit)) return new Reply { Status = "bad-input" };
+        return Execute(caller.Id, selected, endpoint, query.Body);
+    }
+
+    internal Reply HandlePublic(ServiceQuery query)
+    {
+        var timer = Stopwatch.StartNew();
+        Reply result;
+        try
+        {
+            var service = Published().FirstOrDefault(item => item.Id == query?.Id);
+            var endpoint = service?.Operations.FirstOrDefault(item => item.Id == query.Operation);
+            result = endpoint == null || Fingerprint(endpoint) != query.EndpointFingerprint
+                ? new Reply { Status = "operation-unavailable" } : Execute(PublicServiceApi.Caller, service, endpoint, query.Body);
+        }
+        catch (Exception ex) when (ex is IOException || ex is ArgumentException || ex is InvalidOperationException || ex is UnauthorizedAccessException)
+        { result = new Reply { Status = "service-config" }; }
+        Audit(PublicServiceApi.Caller, true, query, result, timer.ElapsedMilliseconds);
+        return result;
+    }
+
+    internal static string Fingerprint(ServiceEndpoint endpoint) =>
+        Wire.HashText(endpoint.Id + "\n" + endpoint.Method + "\n" + endpoint.Endpoint);
+
+    private Reply Execute(string caller, ServiceDefinition service, ServiceEndpoint endpoint, string body)
+    {
+        if (endpoint.Method == "GET" && !string.IsNullOrEmpty(body) ||
+            endpoint.Method == "POST" && !JsonValue(body, BodyLimit)) return new Reply { Status = "bad-input" };
         if (!capacity.Wait(0)) return new Reply { Status = "service-busy" };
         try
         {
-            if (!Reserve(caller.Id, selected)) return new Reply { Status = "rate-limit" };
-            return Invoke(endpoint, query.Body);
+            if (!Reserve(caller, service)) return new Reply { Status = "rate-limit" };
+            return Invoke(endpoint, body);
         }
         finally { capacity.Release(); }
     }

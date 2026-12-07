@@ -8,7 +8,7 @@ namespace WindControl;
 
 internal static class UpdateApi
 {
-    public static int Command(string profilePath, string binary, string privateKey, string apply, string report, string query = null)
+    public static int Command(string profilePath, string binary, string privateKey, string apply, string report, string query = null, string value = null)
     {
         if (string.IsNullOrEmpty(report)) return 2;
         try
@@ -17,7 +17,7 @@ internal static class UpdateApi
             using (var transport = new Portable(profile))
             {
                 Reply response;
-                if (binary == null) response = query == null ? Status(transport) : transport.Command(new RelayHello { Action = query });
+                if (binary == null) response = query == null ? Status(transport) : transport.Command(new RelayHello { Action = query, Value = value });
                 else
                 {
                     var key = File.ReadAllText(privateKey ?? throw new ArgumentException("Укажите --key."));

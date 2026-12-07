@@ -19,6 +19,7 @@ internal sealed class Peer
     public bool Online { get; set; }
     public bool IsAdmin { get; set; }
     public bool IsServer { get; set; }
+    public bool IsPublicApiCaller { get; set; }
     public string Version { get; set; }
 }
 

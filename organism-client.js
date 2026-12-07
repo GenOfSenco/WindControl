@@ -1454,6 +1454,7 @@
         if (admin) items.push({ label: 'Сеть', sub: '', children: [
           action('Комната', 'Создать', 'admin-room'), action('Заявки', 'Одобрить', 'admin-approve'),
           action('Участники', 'Распределить', 'admin-members'),
+          action('Внешний API', 'HTTPS-доступ', 'public-api-settings'),
           ...(ownNode ? [action('Пригласить', 'Разовый код', 'own-invite'),
             action('Адрес узла', 'Настроить', 'own-address'), action('Отозвать коды', '', 'own-revoke-invites')] :
             [action('Обновления', 'Запросить', 'admin-refresh')])

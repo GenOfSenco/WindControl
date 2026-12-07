@@ -49,6 +49,10 @@ internal static class Program
                     HostStartup.Install(bootIdentity, Assembly.GetExecutingAssembly().Location, localOnly, true, !localOnly);
                 return 0;
             }
+            string publicApi = args.Contains("--public-api-funnel") ? "service-api-funnel" :
+                args.Contains("--public-api-enable") ? "service-api-enable" : args.Contains("--public-api-status") ? "service-api-list" : null;
+            if (publicApi != null)
+                return UpdateApi.Command(Get("--profile"), null, null, null, Get("--report"), publicApi, Get("--url"));
             if (args.Contains("--publish-api") || args.Contains("--api-status") || args.Contains("--cloud-layout") || args.Contains("--startup-status"))
                 return UpdateApi.Command(Get("--profile"), Get("--publish-api"), Get("--key"), Get("--apply"), Get("--report"),
                     args.Contains("--startup-status") ? "server-startup-status" : args.Contains("--cloud-layout") ? "cloud-layout" : null);
@@ -62,6 +66,7 @@ internal static class Program
             if (args.Contains("--test-update-api")) return Verification.RunUpdateApi(root, args.Contains("--recovery-launcher"));
             if (args.Contains("--test-host-startup")) return HostStartupVerification.Run(root);
             if (args.Contains("--test-personal-network")) return PersonalNetworkVerification.Run(root);
+            if (args.Contains("--test-public-api")) return PublicServiceApiVerification.Run(root);
             if (args.Contains("--test-desktop-video")) return DesktopVideoVerification.Run(root);
             if (args.Contains("--test-access")) return AccessVerification.Run(root);
             if (args.Contains("--test-portable")) return Verification.RunPortable(root);

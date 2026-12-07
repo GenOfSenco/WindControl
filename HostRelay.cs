@@ -32,6 +32,7 @@ internal sealed partial class HostRelay : IDisposable
     private readonly PersonalCloud commonCloud;
     private readonly string personalPath, commonPath;
     private readonly OwnerIntake ownerIntake;
+    private readonly PublicServiceApi serviceApi;
     private readonly Dictionary<string, PersonalInvite> invitations;
     private readonly HostMetrics metrics;
     private int connectionLimit = 64;
@@ -72,7 +73,7 @@ internal sealed partial class HostRelay : IDisposable
     }
 
     public HostRelay(HostIdentity identity, IPAddress address, int port, string releaseKey = null, bool serverVolumes = false,
-        bool personal = false)
+        bool personal = false, int publicApiPort = PublicServiceApi.LoopbackPort)
     {
         this.identity = identity;
         this.releaseKey = releaseKey;
@@ -96,6 +97,7 @@ internal sealed partial class HostRelay : IDisposable
         listener.Start(32);
         metrics = new HostMetrics();
         Port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        serviceApi = new PublicServiceApi(identity.Root, CallPublicService, publicApiPort);
         Task.Run(() => Accept(listener, true));
     }
 
@@ -167,7 +169,7 @@ internal sealed partial class HostRelay : IDisposable
                 var handshake = stream.AuthenticateAsServerAsync(identity.Certificate, false, SslProtocols.Tls12, false);
                 await AwaitWithin(handshake, 5000).ConfigureAwait(false);
                 var hello = Wire.Read<RelayHello>(stream);
-                if (!Wire.IsId(hello.Id) || hello.Id == Portable.UpdatePeer || !Wire.IsHash(hello.Token)) return;
+                if (!Wire.IsId(hello.Id) || hello.Id == Portable.UpdatePeer || hello.Id == PublicServiceApi.Caller || !Wire.IsHash(hello.Token)) return;
                 string tokenHash = Wire.HashText(hello.Token);
                 string denial;
                 bool bootstrap = false;
@@ -205,6 +207,20 @@ internal sealed partial class HostRelay : IDisposable
                 }
                 switch (hello.Action)
                 {
+                    case "service-api-enable" when authenticated.Profile.Admin:
+                        Wire.Write(stream, serviceApi.Configure(string.IsNullOrWhiteSpace(hello.Value) ? null : hello.Value));
+                        break;
+                    case "service-api-funnel" when authenticated.Profile.Admin:
+                        Wire.Write(stream, ServiceApiFunnel.Configure(serviceApi));
+                        break;
+                    case "service-api-disable" when authenticated.Profile.Admin:
+                        Wire.Write(stream, serviceApi.Disable());
+                        break;
+                    case "service-api-list":
+                    case "service-api-create":
+                    case "service-api-revoke":
+                        Wire.Write(stream, serviceApi.KeyCommand(authenticated.Profile.Id, hello.Action, hello.Target, hello.Api));
+                        break;
                     case "listen": await WaitForPeer(authenticated, stream, socket).ConfigureAwait(false); break;
                     case "directory": Wire.Write(stream, DirectoryPage(hello.Id, hello.After)); break;
                     case "events": Wire.Write(stream, ExchangeEvents(authenticated.Profile, hello)); break;
@@ -383,7 +399,7 @@ internal sealed partial class HostRelay : IDisposable
             int remaining;
             lock (gate)
             {
-                if (!CanConnect(source, target) || !devices.TryGetValue(target, out var device)) return null;
+                if ((source != PublicServiceApi.Caller && !CanConnect(source, target)) || !devices.TryGetValue(target, out var device)) return null;
                 if (device.Waiting.Count > 0)
                 {
                     var waiter = device.Waiting[0];
@@ -396,6 +412,28 @@ internal sealed partial class HostRelay : IDisposable
             }
             if (await Task.WhenAny(available, Task.Delay(remaining)).ConfigureAwait(false) != available) return null;
         }
+    }
+
+    private async Task<Reply> CallPublicService(string provider, ServiceQuery query)
+    {
+        if (!BeginTransfer()) return new Reply { Status = "service-busy" };
+        try
+        {
+            var waiting = await TakeWaiter(PublicServiceApi.Caller, provider, Stopwatch.StartNew()).ConfigureAwait(false);
+            if (waiting == null) return new Reply { Status = "offline" };
+            try
+            {
+                if (!await waiting.Ready.Task.ConfigureAwait(false)) return new Reply { Status = "offline" };
+                waiting.Socket.ReceiveTimeout = 16_000;
+                Wire.Write(waiting.Stream, new Reply { Status = "paired", Peer = PublicServiceApi.Caller,
+                    Name = "HTTP API", PublicApiCaller = true });
+                Wire.Write(waiting.Stream, new Request { Action = "service-public-call", Target = provider, Service = query });
+                return Wire.Read<Reply>(waiting.Stream);
+            }
+            catch (Exception ex) when (Expected(ex)) { return new Reply { Status = "offline" }; }
+            finally { waiting.Finished.TrySetResult(true); }
+        }
+        finally { Interlocked.Decrement(ref activeTransfers); }
     }
 
     private static bool RemoveWaiter(Device device, Waiter waiter)
@@ -664,6 +702,7 @@ internal sealed partial class HostRelay : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        serviceApi.Dispose();
         metrics.Dispose();
         listener.Stop();
         bool resetIdle;

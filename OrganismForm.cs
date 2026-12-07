@@ -423,6 +423,9 @@ internal sealed class OrganismForm : Form
                     if (pageReady) await DropFragmentFile(action);
                     return;
                 case "local-services": if (pageReady) await LocalServices(); return;
+                case "public-api-settings":
+                    if (pageReady && node.View.Self?.IsAdmin == true) await ConfigurePublicApi();
+                    return;
                 case "open-networks":
                     if (pageReady) personal?.OpenLauncher();
                     return;
@@ -1076,15 +1079,90 @@ internal sealed class OrganismForm : Form
             return;
         }
         var service = known[choice.Value - 1];
-        var optionsIndex = await Choose(service.Name, new[] { "Описание и доступ", "Снять с публикации" });
+        var optionsIndex = await Choose(service.Name, new[] { "Описание и доступ", "Внешний HTTP API", "Снять с публикации" });
         if (optionsIndex == 0)
             await Ask("info", service.Name, service.Help + "\nУстройств с доступом: " + service.AllowedDevices.Length +
                 " · Разрешений агентов: " + service.Agents.Length, action: "Готово");
-        else if (optionsIndex == 1 && await Ask("info", "Снять с публикации", service.Name, action: "Снять", danger: true) != null)
+        else if (optionsIndex == 1) await ManageServiceApi(service);
+        else if (optionsIndex == 2 && await Ask("info", "Снять с публикации", service.Name, action: "Снять", danger: true) != null)
         {
             await Task.Run(() => node.Services.Remove(service.Id));
             Notice("Сервис снят с публикации");
         }
+    }
+
+    private async Task ManageServiceApi(ServiceDefinition service)
+    {
+        if (!node.IsPortable) { Notice("Внешний API доступен через узел WindControl."); return; }
+        var current = await Task.Run(() => node.AdminCommand("service-api-list"));
+        RequireOk(current);
+        bool admin = node.View.Self?.IsAdmin == true;
+        var actions = new[] { "Создать ключ", "Отозвать ключ" };
+        if (admin) actions = actions.Concat(new[] { "Публичный адрес" }).ToArray();
+        var selected = await Choose("HTTP API · " + service.Name, actions);
+        if (selected == null) return;
+        if (selected == 2) { await ConfigurePublicApi(); return; }
+        if (selected == 1)
+        {
+            var keys = (current.ApiKeys ?? Array.Empty<ServiceApiKeyInfo>()).Where(key => key.Service == service.Id).ToArray();
+            var row = await Choose("Ключи · " + service.Name, keys.Select(key => key.Label + " · " +
+                string.Join(", ", key.Operations)).ToArray());
+            if (row.HasValue && await Ask("info", "Отозвать ключ", keys[row.Value].Label, action: "Отозвать", danger: true) != null)
+            {
+                RequireOk(await Task.Run(() => node.AdminCommand("service-api-revoke", target: keys[row.Value].Id)));
+                Notice("Ключ отозван");
+            }
+            return;
+        }
+        if (string.IsNullOrEmpty(current.ApiBaseUrl))
+        { Notice("Владелец узла должен подключить публичный HTTPS-адрес API."); return; }
+        var choice = await Choose("Доступ к операциям",
+            new[] { "Все текущие операции" }.Concat(service.Operations.Select(operation => operation.Method + " " + operation.Id)).ToArray());
+        if (!choice.HasValue) return;
+        var limits = await Choose("Ограничения ключа", new[]
+        {
+            "7 дней · 10 запросов в минуту", "30 дней · 60 запросов в минуту", "Без срока и отдельных квот"
+        });
+        if (!limits.HasValue) return;
+        string label = await EnterName("Метка ключа", service.Name, "Например, имя получателя или название интеграции.");
+        if (label == null) return;
+        var operations = choice.Value == 0 ? service.Operations : new[] { service.Operations[choice.Value - 1] };
+        var result = await Task.Run(() => node.AdminCommand("service-api-create", api: new ServiceApiRequest
+        {
+            Label = label, Service = service.Id, LifetimeDays = new[] { 7, 30, 0 }[limits.Value],
+            RequestsPerMinute = new[] { 10, 60, 0 }[limits.Value],
+            Operations = operations.Select(operation => new ServiceApiOperation
+                { Id = operation.Id, Method = operation.Method, Fingerprint = ServiceRuntime.Fingerprint(operation) }).ToArray()
+        }));
+        RequireOk(result);
+        Clipboard.SetText(result.ApiBaseUrl + Environment.NewLine + "Authorization: Bearer " + result.ApiToken);
+        await Ask("info", "Адрес и ключ скопированы", "Передайте их получателю по доверенному каналу. Сам ключ показывается при создании.",
+            action: "Готово");
+    }
+
+    private async Task ConfigurePublicApi()
+    {
+        var choice = await Choose("Публичный адрес API", new[]
+            { "Опубликовать через Tailscale", "Подключить HTTPS-прокси", "Выключить HTTP API" });
+        if (!choice.HasValue) return;
+        string url = null;
+        if (choice == 0 && await Ask("info", "Открыть HTTP API через Funnel",
+            "Будет настроен отдельный публичный HTTPS-порт 10000. Каждая операция потребует действующий ключ.",
+            action: "Включить") == null) return;
+        if (choice == 1)
+        {
+            url = (await Ask("name", "Публичный адрес HTTPS", "Прокси должен передавать HTTP на 127.0.0.1:8874 на компьютере узла.",
+                "https://api.example.org", action: "Сохранить"))?.value?.Trim();
+            if (string.IsNullOrEmpty(url)) return;
+        }
+        if (choice == 2 && await Ask("info", "Выключить HTTP API", "Внешние вызовы перестанут работать до повторного включения.",
+            action: "Выключить", danger: true) == null) return;
+        string action = new[] { "service-api-funnel", "service-api-enable", "service-api-disable" }[choice.Value];
+        var reply = await Task.Run(() => node.AdminCommand(action, value: url));
+        if (reply.Status != "ok" && !string.IsNullOrEmpty(reply.Note)) { Notice(reply.Note); return; }
+        RequireOk(reply);
+        if (choice == 2) Notice("HTTP API выключен");
+        else await Ask("info", "Адрес API", reply.ApiBaseUrl, action: "Готово");
     }
 
     private async Task BrowseServices(Peer peer)

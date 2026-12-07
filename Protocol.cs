@@ -161,6 +161,10 @@ internal sealed class Request
 
 internal sealed class Reply
 {
+    public bool PublicApiCaller { get; set; }
+    public string ApiBaseUrl { get; set; }
+    public string ApiToken { get; set; }
+    public ServiceApiKeyInfo[] ApiKeys { get; set; }
     public string Status { get; set; }
     public string Peer { get; set; }
     public string Name { get; set; }

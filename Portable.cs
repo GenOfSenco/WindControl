@@ -64,6 +64,7 @@ internal sealed class PortableContact
 
 internal sealed class RelayHello
 {
+    public ServiceApiRequest Api { get; set; }
     public string Action { get; set; }
     public string Id { get; set; }
     public string Token { get; set; }
@@ -253,7 +254,8 @@ internal sealed class Portable : IDisposable
                 var view = View();
                 var originating = view.Peers.FirstOrDefault(peer => peer.Id == offers.Peer);
                 if (UsesDirectory && Wire.IsId(offers.Peer) && !string.IsNullOrWhiteSpace(offers.Name))
-                    originating = new Peer { Id = offers.Peer, Name = offers.Name, Online = true, IsAdmin = offers.Admin, IsServer = offers.Server };
+                    originating = new Peer { Id = offers.Peer, Name = offers.Name, Online = true, IsAdmin = offers.Admin, IsServer = offers.Server,
+                        IsPublicApiCaller = offers.PublicApiCaller && offers.Peer == PublicServiceApi.Caller };
                 if (originating == null || !capacity.Wait(0)) continue;
                 var accepted = socket;
                 var acceptedStream = stream;
@@ -346,7 +348,7 @@ internal sealed class Portable : IDisposable
 
     internal Reply Command(RelayHello message)
     {
-        var socket = Open(6500, out var stream);
+        var socket = Open(message.Action == "service-api-funnel" ? 25_000 : 6500, out var stream);
         try
         {
             message.Id = profile.Id;

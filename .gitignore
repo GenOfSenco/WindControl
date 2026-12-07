@@ -28,5 +28,7 @@ node.json
 gateway.json
 gateway-credentials.json
 desktop-grants.json
+service-public-api.json
+*.token
 allowed-peers.txt
 tailnet.txt
