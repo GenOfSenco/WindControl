@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <Version>0.2.17</Version>
+    <ApplicationIcon>windcontrol.ico</ApplicationIcon>
+    <DebugType>none</DebugType>
+    <Deterministic>true</Deterministic>
+    <WindControlPrivateEdition Condition="'$(WindControlPrivateEdition)' == '' And ('$(WindControlGuestProfile)' != '' Or '$(WindControlReleasePublicKey)' != '')">true</WindControlPrivateEdition>
+    <DefineConstants Condition="'$(WindControlPrivateEdition)' == 'true'">$(DefineConstants);WINDCONTROL_PRIVATE</DefineConstants>
+    <WindControlWebViewBootstrapper Condition="'$(WindControlWebViewBootstrapper)' == '' And Exists('vendor/WebView2/MicrosoftEdgeWebview2Setup.exe')">vendor/WebView2/MicrosoftEdgeWebview2Setup.exe</WindControlWebViewBootstrapper>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" GeneratePathProperty="true" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Security" />
+    <Reference Include="Microsoft.CSharp" />
+    <Compile Remove="artifacts/**/*.cs" />
+    <EmbeddedResource Include="online_viewer_net (2).html" LogicalName="WindControl.Organism.html" />
+    <EmbeddedResource Include="organism-config.json" LogicalName="WindControl.Organism.json" />
+    <EmbeddedResource Include="organism-client.js" LogicalName="WindControl.Organism.js" />
+    <EmbeddedResource Include="SERVICE-INTEGRATION.md" LogicalName="WindControl.ServiceGuide.md" />
+    <EmbeddedResource Include="$(WindControlGuestProfile)" LogicalName="WindControl.GuestProfile.json" Condition="'$(WindControlGuestProfile)' != ''" />
+    <EmbeddedResource Include="$(WindControlWebViewBootstrapper)" LogicalName="WindControl.WebView2.Setup.exe" Condition="'$(WindControlWebViewBootstrapper)' != ''" />
+    <EmbeddedResource Include="$(WindControlReleasePublicKey)" LogicalName="WindControl.release.public.xml" Condition="'$(WindControlReleasePublicKey)' != ''" />
+  </ItemGroup>
+  <Target Name="EmbedWebViewDependencies" BeforeTargets="PrepareForBuild">
+    <ItemGroup>
+      <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)/lib/net462/Microsoft.Web.WebView2.Core.dll" LogicalName="WindControl.WebView2.Core.dll" />
+      <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)/lib/net462/Microsoft.Web.WebView2.WinForms.dll" LogicalName="WindControl.WebView2.WinForms.dll" />
+      <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-x86/native/WebView2Loader.dll" LogicalName="WindControl.WebView2Loader.x86.dll" />
+      <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-x64/native/WebView2Loader.dll" LogicalName="WindControl.WebView2Loader.x64.dll" />
+      <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-arm64/native/WebView2Loader.dll" LogicalName="WindControl.WebView2Loader.arm64.dll" />
+    </ItemGroup>
+  </Target>
+</Project>
